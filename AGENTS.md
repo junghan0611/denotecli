@@ -61,6 +61,15 @@
 **무엇인지** 말하는 유일한 자리이므로, 첫 호출에 보여야 한다. 평범한 인용은 abstract가
 아니고, 첫 헤딩 아래의 콜아웃은 본문이지 노트의 abstract가 아니다.
 
+### `agenda` — 하루·주간 본문 문 (sorge#20)
+
+상세 어젠다는 새 `agenda` 커맨드다. `day`/`timeline-journal`에 주간 본문을 덧씌우지 않는다.
+`days[]`는 빈 날도 포함(오름차순). 빈 날 `journal`은 `null`, `stamps`는 `[]`.
+`day.datetree`는 legacy `*diary*.org` 한 source의 객체이거나 `null` — 객체→배열도
+`null`→`[]`도 없다. stamp는 `days[].stamps`에만 산다 (`botlog/agenda/*__agenda_*.org`).
+`day.journal.entries[]`의 `todo`/`body`/`blocks`는 **추가 필드**다. 회귀는
+`agenda_test.go` (TODO/본문/멀티소스 stamp/7일 envelope/`day.datetree` shape).
+
 ## 손대는 법
 
 - 필드를 더할 때는 **추가만** 한다. 기존 소비자(`day`, `sorge/sweep.py`, `agent-config`의
@@ -68,7 +77,8 @@
 - 출력 계약을 바꾸면 **코드를 고친 뒤에 문서를 고친다.** 아직 서지 않은 것을 현황 칸에
   적지 않는다.
 - 회귀는 테스트로 못 박는다: `json_contract_test.go`(빈 배열·플래그 검증),
-  `abstract_test.go`(도장 두 모양·콜아웃 경계).
+  `abstract_test.go`(도장 두 모양·콜아웃 경계),
+  `agenda_test.go`(`agenda` 본문·stamp·범위, `day.datetree` object/null).
 - `./run.sh test` 가 초록이어야 하고, `./run.sh showcase` 로 실제 검색 패턴 출력을 눈으로 본다.
 - 커밋은 `commit` 스킬. 푸시는 GLG가 이 세션에서 명시적으로 요청할 때만.
 

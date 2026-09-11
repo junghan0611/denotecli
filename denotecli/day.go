@@ -36,7 +36,16 @@ type JournalData struct {
 
 // JournalEntry is a single time entry in a journal.
 type JournalEntry struct {
-	Time string `json:"time"`
+	Time   string         `json:"time"`
+	Text   string         `json:"text"`
+	Todo   *string        `json:"todo"`
+	Body   string         `json:"body"`
+	Blocks []JournalBlock `json:"blocks"`
+}
+
+// JournalBlock preserves the speaker attribution of an Org quote callout.
+type JournalBlock struct {
+	Kind string `json:"kind"`
 	Text string `json:"text"`
 }
 
@@ -53,7 +62,7 @@ type DatetreeEntry struct {
 	Clock string `json:"clock,omitempty"`
 }
 
-var timeEntryRe = regexp.MustCompile(`^\*{2,}\s+(\d{2}:\d{2})\s+(.*)`)
+var timeEntryRe = regexp.MustCompile(`^(\*{2,})\s+(?:(TODO|NEXT|DONE)\s+)?(\d{2}:\d{2})\s+(.*)`)
 var clockRe = regexp.MustCompile(`CLOCK:\s+\[.*?\]--\[.*?\]\s+=>\s+(\S+)`)
 
 // QueryDay builds a complete day view from all sources.
@@ -223,72 +232,41 @@ func findJournal(dirs []string, dateStr string, t time.Time) *JournalData {
 // parseDailyJournal extracts time entries from a daily journal file.
 // Looks for level 2 headings: ** HH:MM text
 func parseDailyJournal(path string) []JournalEntry {
-	f, err := os.Open(path)
+	lines, err := readOrgLines(path)
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
-
-	entries := make([]JournalEntry, 0)
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		m := timeEntryRe.FindStringSubmatch(line)
-		if m != nil {
-			// Count asterisks to determine level
-			text := strings.TrimSpace(m[2])
-			entries = append(entries, JournalEntry{
-				Time: m[1],
-				Text: cleanHeadingText(text),
-			})
-		}
-	}
-	return entries
+	return parseJournalLines(lines, 0, len(lines))
 }
 
 // parseWeeklyJournal extracts entries for a specific date from a weekly file.
 // Weekly format: * YYYY-MM-DD DayName → ** HH:MM text
 func parseWeeklyJournal(path, targetDate string, t time.Time) []JournalEntry {
-	f, err := os.Open(path)
+	lines, err := readOrgLines(path)
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
 
-	dayHeader := "* " + targetDate
-	inDay := false
-	entries := make([]JournalEntry, 0)
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-
-		// Check for day header: * YYYY-MM-DD DayName
-		if strings.HasPrefix(line, "* ") {
-			if strings.HasPrefix(line, dayHeader) {
-				inDay = true
-				continue
-			} else if inDay {
-				// Next day section, stop
-				break
-			}
+	start := -1
+	end := len(lines)
+	for i, line := range lines {
+		level, text, isHeading := headingParts(line)
+		if !isHeading || level != 1 {
 			continue
 		}
-
-		if !inDay {
+		if start < 0 && (text == targetDate || strings.HasPrefix(text, targetDate+" ")) {
+			start = i + 1
 			continue
 		}
-
-		// Inside our day, look for ** HH:MM entries
-		m := timeEntryRe.FindStringSubmatch(line)
-		if m != nil {
-			entries = append(entries, JournalEntry{
-				Time: m[1],
-				Text: cleanHeadingText(strings.TrimSpace(m[2])),
-			})
+		if start >= 0 {
+			end = i
+			break
 		}
 	}
-	return entries
+	if start < 0 {
+		return []JournalEntry{}
+	}
+	return parseJournalLines(lines, start, end)
 }
 
 // findDatetree searches for diary.org datetree entries for a date.
@@ -406,8 +384,8 @@ func parseDatetree(path, dateHeader string) []DatetreeEntry {
 
 // cleanHeadingText removes org-mode markup from heading text.
 func cleanHeadingText(s string) string {
-	// Remove TODO/DONE keywords
-	for _, kw := range []string{"TODO ", "DONE "} {
+	// Remove supported TODO keywords.
+	for _, kw := range []string{"TODO ", "NEXT ", "DONE "} {
 		s = strings.TrimPrefix(s, kw)
 	}
 	// Remove trailing tags :tag1:tag2:

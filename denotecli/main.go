@@ -22,6 +22,8 @@ func main() {
 	switch os.Args[1] {
 	case "day":
 		cmdDayQuery()
+	case "agenda":
+		cmdAgenda()
 	case "timeline-journal":
 		cmdTimelineJournal()
 	case "search":
@@ -75,6 +77,38 @@ func cmdDayQuery() {
 
 	dirs := strings.Split(dirsStr, ",")
 	result := QueryDay(dirs, resolved)
+	printJSON(result)
+}
+
+func cmdAgenda() {
+	args := os.Args[2:]
+	date := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "--") {
+		date = args[0]
+		args = args[1:]
+	}
+	if err := validateFlags(args,
+		[]string{"--dirs", "--from", "--to"}, []string{"--week"}); err != nil {
+		fatal(err.Error())
+	}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--week":
+		case "--dirs", "--from", "--to":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+				fatal("missing value for " + args[i])
+			}
+			i++
+		default:
+			fatal("usage: denotecli agenda [DATE] [--week] [--from YYYY-MM-DD --to YYYY-MM-DD] [--dirs DIR,...]")
+		}
+	}
+
+	from, to, err := resolveAgendaRange(date, hasFlag(args, "--week"), getFlag(args, "--from", ""), getFlag(args, "--to", ""))
+	if err != nil {
+		fatal(err.Error())
+	}
+	result := QueryAgenda(strings.Split(getFlag(args, "--dirs", "~/org"), ","), from, to)
 	printJSON(result)
 }
 
@@ -457,6 +491,7 @@ func usage() {
 
 Usage:
   denotecli day [DATE] [--dirs DIR,...] [--years-ago N] [--days-ago N]
+  denotecli agenda [DATE] [--week] [--from YYYY-MM-DD --to YYYY-MM-DD] [--dirs DIR,...]
   denotecli timeline-journal [--month YYYY-MM] [--from DATE] [--to DATE] [--dirs DIR,...]
   denotecli search <query> [--tags TAG] [--dirs DIR,...] [--title-only] [--max N]
   denotecli search-content <query> [--dirs DIR,...] [--max N] [--matches N]
@@ -470,6 +505,9 @@ Usage:
 
 Options:
   --dirs DIR,...    Search directories, comma-separated (default: ~/org)
+  --week            Agenda: Monday–Sunday week containing DATE (default: one day)
+  --from DATE       Agenda: inclusive range start; requires --to
+  --to DATE         Agenda: inclusive range end; requires --from
   --tags TAG        Filter by tag (comma-separated)
   --title-only      Search title only (search command)
   --max N           Max results (default: 20)

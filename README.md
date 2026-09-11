@@ -15,7 +15,7 @@ Not just search — semantic navigation, Korean↔English bridging, tag governan
 
 ```bash
 ./run.sh build              # Build + install
-./run.sh test               # 118 tests
+./run.sh test               # 135 tests
 ./run.sh showcase           # Visual search pattern check
 ./run.sh cover              # Coverage report
 ```
@@ -68,12 +68,16 @@ denotecli keyword-map "이맥스"                          # Korean↔English ta
 denotecli keyword-map "emacs"                           # bidirectional
 ```
 
-### Day / Timeline
+### Day / Timeline / Agenda
 
 ```bash
 denotecli day 2023-02-22                               # 특정 날짜 저널/노트/datetree 통합 (생성+수정 노트)
 denotecli day --years-ago 3                             # N년 전 오늘
-denotecli timeline-journal --month 2023-02             # 월간 저널 활동 개요
+denotecli timeline-journal --month 2023-02             # 월간 저널 활동 개요 (count projection)
+denotecli agenda                                       # 오늘 1일 journal 본문 + agent stamps
+denotecli agenda 2026-09-11                            # 해당 1일
+denotecli agenda 2026-09-11 --week                     # 그 날이 속한 월~일 7일
+denotecli agenda --from 2026-09-07 --to 2026-09-13     # 양끝 포함 범위
 ```
 
 `denotecli day`는 다섯 축을 함께 반환합니다.
@@ -89,6 +93,86 @@ denotecli timeline-journal --month 2023-02             # 월간 저널 활동 �
 `notes_created`와 `notes_modified`는 **상보(complementary)** 관계로 정의됩니다 — 같은 날 만들고 그날 `hugo_lastmod`까지 박은 파일은 `notes_created`에만 들어가고 `notes_modified`에서는 제외됩니다 (중복 방지). `notes_modified`는 명시적인 `#+hugo_lastmod:` 만 신뢰합니다 (mtime/`#+date:` fallback 없음). 다양한 org 타임스탬프 포맷 — `[2025-06-10]`, `[2025-03-29 Sat 02:06]`, `<2024-01-03 Wed 16:54>`, `2023-06-19`, `Time-stamp: <...>` — 모두 첫 `YYYY-MM-DD` 패턴으로 정규화됩니다.
 
 `notes_modified` 패스는 모든 노트의 frontmatter head(첫 50줄)만 읽기 때문에 ~3,300 노트 코퍼스에서 100ms 수준을 유지합니다.
+
+`journal.entries[]`의 기존 `time`/`text`는 그대로다. 공유 파서가 TODO 헤딩을 읽게 되면서 `todo` / `body` / `blocks`가 **추가 필드**로만 붙는다 (`todo`는 `"TODO" | "NEXT" | "DONE" | null`). 빈 `blocks`는 `[]`이다.
+
+### Compatibility — `day.datetree`는 그대로다
+
+`day.datetree`는 legacy `*diary*.org` **한 source**의 `{source, entries}` 객체이거나, 없으면 `null`이다. agent stamp를 여기로 밀어 넣지 않는다. 객체→배열 변경도, `null`→`[]` 변경도 없다. stamp는 아래 `agenda` 커맨드의 `days[].stamps`에만 산다. `timeline-journal`의 월간 count 계약도 바꾸지 않는다.
+
+### `denotecli agenda` — 하루·주간 본문 payload
+
+주간 본문을 `day`나 `timeline-journal`에 덧씌우지 않는다. 상세 어젠다의 public surface는 새 `agenda` 커맨드다.
+
+**범위**
+
+| 호출 | 의미 |
+|---|---|
+| 인자 없음 | 오늘 1일 |
+| `DATE` | 해당 1일 |
+| `DATE --week` (`DATE` 생략 가능) | 그 날이 속한 월요일~일요일 7일 |
+| `--from YYYY-MM-DD --to YYYY-MM-DD` | 둘을 함께 받으며 양끝 포함(inclusive) |
+
+`DATE` / `--week`와 `--from/--to`를 같이 쓰면 오류다. `--from`과 `--to`는 짝이다. `days`는 빈 날도 포함해 날짜 오름차순이다. 빈 날은 `journal: null`, `stamps: []`.
+
+**소스**
+
+- `journal`: 기존 `day`와 같은 선택 — `journal/` daily 우선, 없으면 weekly fallback. 여러 journal 파일 충돌을 새로 풀지 않는다.
+- `stamps`: 각 `--dirs` root 아래 `botlog/agenda/*__agenda_*.org`를 파일 수 제한 없이 전부. timestamp 다음의 `from:`을 분리하고, 여러 파일 결과는 시각→source 순으로 결정론 정렬한다. `__agenda.org`(디바이스 접미사 없음)는 이 glob에 안 걸린다.
+
+**제외** (이번 범위 밖)
+
+- org-agenda의 schedule/deadline/반복 규칙 재현
+- TODO/NEXT/DONE 이외의 임의 Org TODO keyword
+- legacy diary와 agent stamp의 병합 또는 중복 제거
+- Org 링크 렌더링, Markdown 변환, 본문 요약/절단
+- `timeline-journal` count 계약 변경, agent-config 쪽 바이너리 직접 배포
+
+**스키마** (1일 예시)
+
+```json
+{
+  "from": "2026-09-11",
+  "to": "2026-09-11",
+  "days": [
+    {
+      "date": "2026-09-11",
+      "day_of_week": "Friday",
+      "journal": {
+        "source": "/home/.../journal/20260907T000000--2026-09-07__journal_week36.org",
+        "format": "weekly",
+        "entries": [
+          {
+            "time": "05:25",
+            "text": "§entwurf ...",
+            "todo": "TODO",
+            "body": "이번브랜치 목표는 ...",
+            "blocks": [
+              {"kind": "user", "text": "이번브랜치 목표는 ..."},
+              {"kind": "assistant", "text": "GLG, GPT-6 ..."}
+            ]
+          }
+        ]
+      },
+      "stamps": [
+        {
+          "time": "14:15",
+          "text": "agent-config: feat(agenda): ...",
+          "from": "pi@oracle",
+          "body": "",
+          "tags": ["pi", "commit", "agentconfig"],
+          "source": "/home/.../botlog/agenda/...__agenda_oracle.org"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `body`는 해당 시간 헤딩부터 다음 같은/상위 레벨 헤딩 전까지의 본문이다. planning timestamp와 `:PROPERTIES:` drawer는 제외하고, 하위 헤딩의 내용은 보존한다.
+- `[!user]` / `[!assistant]` quote는 `blocks[]`로도 구조화한다. `body`에는 wrapper와 marker를 뺀 실제 텍스트를 유지하므로 callout 밖 문장도 잃지 않는다. callout이 없으면 `blocks`는 `[]`이다.
+- 따옴표·역슬래시·개행은 Go JSON encoder가 escape하며 임의 치환하지 않는다. Org/Denote 링크는 원문 유지한다.
+- `journal`이 없으면 `null`, `stamps`가 없으면 `[]`이다.
 
 ### Manage
 
@@ -112,6 +196,8 @@ denotecli tags --suggest                                 # stem-based duplicate 
 | `keyword-map` | meta notes | ~24ms |
 | `graph` | 3K files, backlink scan | ~85ms |
 | `tags --suggest` | 2K+ tags, Porter stemmer | ~23ms |
+| `agenda DATE` | 1일 journal + stamps | ~8ms |
+| `agenda DATE --week` | 7일 envelope | ~40ms |
 
 ---
 
@@ -188,7 +274,7 @@ All output is JSON. Optional fields are omitted when the note does not carry the
 ## Testing
 
 ```bash
-./run.sh test       # All 118 tests
+./run.sh test       # All 135 tests
 ./run.sh showcase   # Visual: all search patterns with input→output
 ./run.sh cover      # Coverage report (logic functions: 85-100%)
 ```
@@ -205,7 +291,7 @@ denotecli/
 ├── README.md
 ├── docs/
 │   └── obsidian-cli-comparison.md
-└── denotecli/                # Go source (single package, 15 modules + 17 test files)
+└── denotecli/                # Go source (single package, 16 modules + 19 test files)
     ├── main.go               # CLI routing + flag parsing
     ├── parser.go             # Denote filename (with signature) + frontmatter + link parser
     ├── search.go             # Directory scanner + title/tag search
@@ -219,9 +305,10 @@ denotecli/
     ├── tags.go               # Tag statistics
     ├── tag_suggest.go        # Stem-based duplicate detection
     ├── day.go                # Day query (journal + datetree + notes)
+    ├── agenda.go             # Agenda range (journal body + agent stamps)
     ├── timeline_journal.go   # Monthly journal timeline
     ├── stemmer.go            # Porter stemmer (embedded, no deps)
-    └── *_test.go             # 118 tests (unit + integration + showcase)
+    └── *_test.go             # 135 tests (unit + integration + showcase)
 ```
 
 ---
