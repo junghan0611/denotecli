@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v2026.12.13 — Denote ID collision safety
+
+### Fixes
+
+- `create` no longer overwrites an existing note. Concurrent `denotecli create` calls targeting the same directory and second cannot both create notes with the same ID. A collision exits with `id in use` instead of reporting success.
+- `read`, `read --outline`, and `graph` now report `ambiguous id` and the matching paths when distinct notes have the same requested ID. Overlapping search roots do not make a single note ambiguous.
+- The Denote ID format and successful JSON are unchanged. The creation guarantee is limited to the destination directory and does not coordinate with independent writers. Thanks to Juanjo for the report and minimal reproduction in [#1](https://github.com/junghan0611/denotecli/issues/1).
+
 ## v2026.9.11 — 에이전트가 읽는 Denote 문
 
 ### Features
