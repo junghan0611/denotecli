@@ -184,6 +184,12 @@ denotecli tags --top 20                                  # tag statistics
 denotecli tags --suggest                                 # stem-based duplicate detection
 ```
 
+### ID collisions
+
+- `create` never overwrites an existing file. Denote IDs have one-second precision. If the ID for the current second is already present directly in `--dir` or another `denotecli create` has claimed it there, the command exits 1 with `id in use` on stderr. Retry after the second changes if you need a new note. The ID check is not recursive or collection-wide and does not coordinate with Emacs or other writers that do not use the same claim.
+- `read`, `read --outline`, and `graph` exit 1 with `ambiguous id` and the matching paths on stderr if the requested ID names distinct notes in the selected search roots. The same path discovered through overlapping roots is counted once. Check the paths or narrow `--dirs` to the intended collection; the commands do not rename or merge duplicate notes.
+- Successful JSON and the ID format are unchanged. See [issue #1](https://github.com/junghan0611/denotecli/issues/1).
+
 ---
 
 ## Performance

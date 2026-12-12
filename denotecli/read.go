@@ -12,41 +12,40 @@ var headingRe = regexp.MustCompile(`^(\*+)\s+(.+)$`)
 
 // ReadByID finds a file by Denote ID and returns its full content.
 func ReadByID(files []DenoteFile, id string, offset int, limit int) (DenoteContent, error) {
-	for _, f := range files {
-		if f.ID == id {
-			data, err := os.ReadFile(f.Path)
-			if err != nil {
-				return DenoteContent{}, fmt.Errorf("read %s: %w", f.Path, err)
+	f, err := resolveID(files, id)
+	if err != nil {
+		return DenoteContent{}, err
+	}
+	data, err := os.ReadFile(f.Path)
+	if err != nil {
+		return DenoteContent{}, fmt.Errorf("read %s: %w", f.Path, err)
+	}
+	content := string(data)
+
+	// Parse frontmatter for richer metadata
+	applyFrontmatter(&f, ParseFrontmatter(content))
+	abstract := ExtractAbstract(content)
+
+	// Apply offset/limit
+	if offset > 0 || limit > 0 {
+		lines := strings.Split(content, "\n")
+		if offset >= len(lines) {
+			content = ""
+		} else {
+			end := len(lines)
+			if limit > 0 && offset+limit < end {
+				end = offset + limit
 			}
-			content := string(data)
-
-			// Parse frontmatter for richer metadata
-			applyFrontmatter(&f, ParseFrontmatter(content))
-			abstract := ExtractAbstract(content)
-
-			// Apply offset/limit
-			if offset > 0 || limit > 0 {
-				lines := strings.Split(content, "\n")
-				if offset >= len(lines) {
-					content = ""
-				} else {
-					end := len(lines)
-					if limit > 0 && offset+limit < end {
-						end = offset + limit
-					}
-					content = strings.Join(lines[offset:end], "\n")
-				}
-			}
-
-			return DenoteContent{
-				DenoteFile: f,
-				Abstract:   abstract,
-				Content:    content,
-				Links:      ExtractLinks(string(data)),
-			}, nil
+			content = strings.Join(lines[offset:end], "\n")
 		}
 	}
-	return DenoteContent{}, fmt.Errorf("not found: %s", id)
+
+	return DenoteContent{
+		DenoteFile: f,
+		Abstract:   abstract,
+		Content:    content,
+		Links:      ExtractLinks(string(data)),
+	}, nil
 }
 
 // ExtractOutline parses org headings from content.
@@ -101,23 +100,22 @@ func FilterOutlineByLevel(outline []OutlineEntry, maxLevel int) []OutlineEntry {
 
 // ReadOutlineByID returns just the heading structure of a note.
 func ReadOutlineByID(files []DenoteFile, id string) (DenoteOutline, error) {
-	for _, f := range files {
-		if f.ID == id {
-			data, err := os.ReadFile(f.Path)
-			if err != nil {
-				return DenoteOutline{}, fmt.Errorf("read %s: %w", f.Path, err)
-			}
-			content := string(data)
-
-			applyFrontmatter(&f, ParseFrontmatter(content))
-
-			return DenoteOutline{
-				DenoteFile: f,
-				Abstract:   ExtractAbstract(content),
-				Outline:    ExtractOutline(content),
-				Links:      ExtractLinks(content),
-			}, nil
-		}
+	f, err := resolveID(files, id)
+	if err != nil {
+		return DenoteOutline{}, err
 	}
-	return DenoteOutline{}, fmt.Errorf("not found: %s", id)
+	data, err := os.ReadFile(f.Path)
+	if err != nil {
+		return DenoteOutline{}, fmt.Errorf("read %s: %w", f.Path, err)
+	}
+	content := string(data)
+
+	applyFrontmatter(&f, ParseFrontmatter(content))
+
+	return DenoteOutline{
+		DenoteFile: f,
+		Abstract:   ExtractAbstract(content),
+		Outline:    ExtractOutline(content),
+		Links:      ExtractLinks(content),
+	}, nil
 }

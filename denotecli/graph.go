@@ -22,16 +22,11 @@ type GraphResult struct {
 
 // BuildGraph returns outgoing and incoming links for a given note ID.
 func BuildGraph(files []DenoteFile, id string, depth int) (GraphResult, error) {
-	// Build ID → file index
-	index := make(map[string]*DenoteFile, len(files))
-	for i := range files {
-		index[files[i].ID] = &files[i]
+	resolved, err := resolveID(files, id)
+	if err != nil {
+		return GraphResult{}, err
 	}
-
-	target, ok := index[id]
-	if !ok {
-		return GraphResult{}, errNotFound(id)
-	}
+	target := &resolved
 
 	// Outgoing: links from this note
 	data, err := os.ReadFile(target.Path)
