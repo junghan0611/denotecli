@@ -114,8 +114,42 @@ func ParseFilename(filename string) (DenoteFile, bool) {
 // unreachable because `#+begin_src` stops the scan first.
 func ParseFrontmatter(content string) Frontmatter {
 	var fm Frontmatter
+	walkFrontmatter(strings.Split(content, "\n"), func(_ int, line string) {
+		if raw, ok := filetagsValue(line); ok {
+			if raw != "" {
+				fm.Filetags = strings.Split(raw, ":")
+			}
+			return
+		}
+		switch {
+		case strings.HasPrefix(line, "#+title:"):
+			fm.Title = strings.TrimSpace(line[8:])
+		case strings.HasPrefix(line, "#+date:"):
+			fm.Date = strings.TrimSpace(line[7:])
+		case strings.HasPrefix(line, "#+identifier:"):
+			fm.Identifier = strings.TrimSpace(line[13:])
+		case strings.HasPrefix(line, "#+description:"):
+			fm.Description = strings.TrimSpace(line[14:])
+		case strings.HasPrefix(line, "#+hugo_lastmod:"):
+			fm.HugoLastmod = strings.TrimSpace(line[15:])
+		}
+	})
+	return fm
+}
+
+const filetagsKeyword = "#+filetags:"
+
+func filetagsValue(line string) (string, bool) {
+	if len(line) < len(filetagsKeyword) || !strings.EqualFold(line[:len(filetagsKeyword)], filetagsKeyword) {
+		return "", false
+	}
+	return strings.Trim(strings.TrimSpace(line[len(filetagsKeyword):]), ":"), true
+}
+
+// Keep reading and rewriting Org metadata within the same frontmatter boundary.
+func walkFrontmatter(lines []string, visit func(int, string)) {
 	inDrawer := false
-	for _, line := range strings.Split(content, "\n") {
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue // a gap between keyword groups is not the end of frontmatter
@@ -135,26 +169,8 @@ func ParseFrontmatter(content string) Frontmatter {
 		if !isFrontmatterLine(line) {
 			break
 		}
-		switch {
-		case strings.HasPrefix(line, "#+title:"):
-			fm.Title = strings.TrimSpace(line[8:])
-		case strings.HasPrefix(line, "#+date:"):
-			fm.Date = strings.TrimSpace(line[7:])
-		case strings.HasPrefix(line, "#+filetags:"):
-			raw := strings.TrimSpace(line[11:])
-			raw = strings.Trim(raw, ":")
-			if raw != "" {
-				fm.Filetags = strings.Split(raw, ":")
-			}
-		case strings.HasPrefix(line, "#+identifier:"):
-			fm.Identifier = strings.TrimSpace(line[13:])
-		case strings.HasPrefix(line, "#+description:"):
-			fm.Description = strings.TrimSpace(line[14:])
-		case strings.HasPrefix(line, "#+hugo_lastmod:"):
-			fm.HugoLastmod = strings.TrimSpace(line[15:])
-		}
+		visit(i, line)
 	}
-	return fm
 }
 
 // ReadFrontmatterFile opens a file and parses only its frontmatter region.

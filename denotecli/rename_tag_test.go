@@ -2,8 +2,11 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -205,5 +208,108 @@ func TestRewriteFiletags(t *testing.T) {
 	// Should be sorted
 	if !strings.Contains(got, ":apple:emacs:test:") {
 		t.Errorf("not sorted: %s", got)
+	}
+}
+
+func TestRenameTagDestinationAppearsAfterPlanning(t *testing.T) {
+	dir := t.TempDir()
+	const first = "20250101T100000--first__old.org"
+	const firstResult = "20250101T100000--first__new.org"
+	const second = "20250102T100000--second__old.org"
+	const secondResult = "20250102T100000--second__new.org"
+	const original = "#+filetags: :old:\nSOURCE\n"
+	const other = "separate writer's file\n"
+	writeNote(t, dir, first, original)
+	writeNote(t, dir, second, original)
+	plan, err := planTagRenames(ScanDirs([]string{dir}), "old", "new")
+	if err != nil || len(plan) != 2 {
+		t.Fatalf("plan: %+v, %v", plan, err)
+	}
+	writeNote(t, dir, secondResult, other)
+	_, err = applyTagRenames(plan)
+	if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), secondResult) ||
+		!strings.Contains(err.Error(), "already applied to") || !strings.Contains(err.Error(), firstResult) {
+		t.Fatalf("expected no-replace failure and earlier progress, got %v", err)
+	}
+	if got := listDir(t, dir); !slices.Equal(got, []string{firstResult, secondResult, second}) {
+		t.Fatalf("unexpected directory entries: %v", got)
+	}
+	for name, want := range map[string]string{firstResult: "#+filetags:   :new:\nSOURCE\n", second: original, secondResult: other} {
+		if got := readFile(t, filepath.Join(dir, name)); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestRenameTagWithdrawsPublishedFileWhenSourceRemovalFails(t *testing.T) {
+	for _, failWithdrawal := range []bool{false, true} {
+		name := "withdrawn"
+		if failWithdrawal {
+			name = "withdrawal failure reported"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			const original = "#+filetags: :old:\nSOURCE\n"
+			const updated = "#+filetags: :new:\nSOURCE\n"
+			writeNote(t, dir, "old.org", original)
+			writeNote(t, dir, "new.org", updated)
+			source, dest := filepath.Join(dir, "old.org"), filepath.Join(dir, "new.org")
+			oldInfo, err := os.Stat(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			published, err := os.Stat(dest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := tagRenamePlan{source: source, destination: dest, info: oldInfo}
+			changed, err := finishTagRename(p, published, func(path string) error {
+				if path == source || failWithdrawal {
+					return fs.ErrPermission
+				}
+				return os.Remove(path)
+			})
+			if changed || !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "could not remove source") {
+				t.Fatalf("changed = %v, err = %v", changed, err)
+			}
+			if readFile(t, source) != original {
+				t.Fatal("source changed")
+			}
+			if failWithdrawal {
+				if !strings.Contains(err.Error(), "could not withdraw destination") || !strings.Contains(err.Error(), dest) ||
+					!slices.Equal(listDir(t, dir), []string{"new.org", "old.org"}) || readFile(t, dest) != updated {
+					t.Fatalf("withdrawal failure not preserved and reported: %v", err)
+				}
+			} else if !slices.Equal(listDir(t, dir), []string{"old.org"}) {
+				t.Fatal("destination not withdrawn")
+			}
+		})
+	}
+}
+
+func TestRenameTagPreservesOneSidedTagsAndBody(t *testing.T) {
+	dir := t.TempDir()
+	const headerOnly = "20250101T100000--header.org"
+	const filenameOnly = "20250102T100000--filename__old.org"
+	const example = "* Example\r\n#+filetags: :old:\r\n"
+	writeNote(t, dir, headerOnly, "  #+FILETAGS: :OLD:\r\n\r\n"+example)
+	writeNote(t, dir, filenameOnly, example)
+	fileInfo, err := os.Stat(filepath.Join(dir, filenameOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := RenameTag(ScanDirs([]string{dir}), "old", "new", false)
+	dest := filepath.Join(dir, "20250102T100000--filename__new.org")
+	if err != nil || result.Modified != 2 || !slices.Equal(result.Files, []string{filepath.Join(dir, headerOnly), dest}) {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if got := readFile(t, filepath.Join(dir, headerOnly)); got != "  #+FILETAGS:   :new:\r\n\r\n"+example {
+		t.Fatalf("header-only update: %q", got)
+	}
+	if info, err := os.Stat(dest); err != nil || !os.SameFile(info, fileInfo) || readFile(t, dest) != example {
+		t.Fatalf("filename-only update changed source inode or contents: %v", err)
+	}
+	if got := listDir(t, dir); !slices.Equal(got, []string{headerOnly, filepath.Base(dest)}) {
+		t.Fatalf("unexpected files: %v", got)
 	}
 }

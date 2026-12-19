@@ -12,11 +12,9 @@ import (
 	"testing"
 )
 
-// Run the real entry point: package tests cannot detect regressions in argument
-// dispatch, exit status, or the separation between JSON and diagnostics.
-func TestCLIContract(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "denotecli")
+func buildTestCLI(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "denotecli")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
@@ -24,6 +22,13 @@ func TestCLIContract(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)
 	}
+	return bin
+}
+
+// Run the real entry point: package tests cannot detect regressions in argument
+// dispatch, exit status, or the separation between JSON and diagnostics.
+func TestCLIContract(t *testing.T) {
+	bin := buildTestCLI(t)
 
 	t.Run("empty search versus invalid flag", func(t *testing.T) {
 		root := t.TempDir()

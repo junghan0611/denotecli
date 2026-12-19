@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const Version = "0.9.0"
+const Version = "0.9.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -337,10 +337,17 @@ func cmdRead() {
 
 func cmdRenameTag() {
 	args := os.Args[2:]
-	if err := validateFlags(args,
-		[]string{"--from", "--to", "--dirs"},
-		[]string{"--dry-run"}); err != nil {
-		fatal(err.Error())
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; arg {
+		case "--dry-run":
+		case "--from", "--to", "--dirs":
+			if i+1 == len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "--") {
+				fatal("missing value for " + arg)
+			}
+			i++
+		default:
+			fatal("unknown flag: " + arg)
+		}
 	}
 	oldTag := getFlag(args, "--from", "")
 	newTag := getFlag(args, "--to", "")
