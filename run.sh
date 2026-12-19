@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# run.sh — denotecli 프로젝트 진입점
+# run.sh — denotecli build and test entry point
 #
 # Usage:
-#   ./run.sh build          — Build + install + copy skill
+#   ./run.sh build [DIR]    — Build to DIR (default: ./denotecli/)
 #   ./run.sh test           — Run all tests
 #   ./run.sh showcase       — Run showcase tests (visual pattern check)
 #   ./run.sh cover          — Run tests with coverage report
@@ -48,8 +48,8 @@ case "${1:-}" in
 denotecli — Denote knowledge base CLI for AI agents
 
 Usage:
-  ./run.sh build [DIR]   Build + install to DIR (default: ~/.local/bin)
-  ./run.sh test          Run all 82+ tests
+  ./run.sh build [DIR]   Build to DIR (default: ./denotecli/ in the checkout)
+  ./run.sh test          Run the full test suite
   ./run.sh showcase      Run showcase tests (visual search pattern check)
   ./run.sh cover         Run tests with coverage report
   ./run.sh bench         Run benchmarks
